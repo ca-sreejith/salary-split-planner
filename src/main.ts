@@ -26,7 +26,7 @@ const status=t=>$('status').textContent=t;
 $('form').addEventListener('input',e=>{if(e.target.id==='circ')set('months',value('circ'));if(e.target.id==='debtStatus'&&value('debtStatus')==='details'&&!$('debtRows').children.length)addDebt();render()});
 $('form').addEventListener('submit',e=>e.preventDefault());$('addDebt').onclick=()=>{if($('debtRows').children.length<50)addDebt();render()};
 $('example').onclick=()=>{reset();Object.entries({salary:'50000',essentials:'18000',repayments:'10000',annual:'24000',balance:'45000'}).forEach(([k,v])=>set(k,v));render()};
-function reset(){$('form').reset();$('debtRows').replaceChildren();done.clear();signature='';render()}
+function reset(){HTMLFormElement.prototype.reset.call($('form'));$('debtRows').replaceChildren();done.clear();signature='';render()}
 $('reset').onclick=reset;$('print').onclick=()=>{if(current)window.print()};
 $('save').onclick=()=>{if(!current)return status('Enter a valid plan first.');try{if(confirm('Save these financial inputs on this browser? Other users of this device may access them.')){localStorage.setItem('salarysplit-v1',JSON.stringify(snapshot()));status('Saved on this browser.')}}catch{status('Local storage is unavailable.')}};
 $('load').onclick=()=>{try{const s=localStorage.getItem('salarysplit-v1');if(!s)return status('No saved plan.');restore(JSON.parse(s));status('Saved inputs loaded.')}catch{status('Unable to load the saved plan.')}};
