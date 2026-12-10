@@ -41,6 +41,7 @@ export function allocate(x){
  const split=(amount,weights)=>{const sum=weights.reduce((s,w)=>s+w,0);const raw=weights.map(w=>amount*w/sum);const parts=raw.map(Math.floor);let rem=amount-parts.reduce((s,v)=>s+v,0);const ranks=raw.map((v,i)=>({i,f:v-parts[i]})).filter(q=>weights[q.i]>0).sort((p,q)=>q.f-p.f||p.i-q.i);for(let j=0;j<rem;j++)parts[ranks[j%ranks.length].i]++;return parts};
  const defaults=(complete)=>complete?[25,0,25,50]:[25,40,15,20];
  const custom=(complete)=>{const v=complete?x.weightsComplete:x.weightsIncomplete;if(v==null)return defaults(complete);if(!Array.isArray(v)||v.length!==4||v.some(q=>!Number.isFinite(q)||q<0)||Math.abs(v.reduce((s,q)=>s+q,0)-100)>1e-8||(complete?v[1]!==0:v[1]<=0))throw Error("Allocation weights must total 100%; emergency weight must match fund status.");return v};
+ custom(false); custom(true);
  const t=Math.max(0,Math.min(1,(ratio-.05)/.10));
  const weights=(complete)=>{const base=custom(complete),protect=complete?[0,0,100,0]:[0,100,0,0];return base.map((v,i)=>v*t+protect[i]*(1-t))};
  let left=Math.max(0,surplus);const stage=[],payments=[];
