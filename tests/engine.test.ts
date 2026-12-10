@@ -1,18 +1,31 @@
-import { describe, it, expect } from 'vitest';
-import { allocate } from '../src/engine';
-const base={"salary":"50000","essentials":"18000","annual":"24000","repayments":"10000","months":6,"balance":"45000","complete":false,"debtStatus":"none","debts":[]};
-const plan=(x={})=>allocate({...base,...x});
-describe('financial rules',()=>{
- it('standard',()=>{const p=plan();expect(p.allocation).toEqual({wants:500000,emergency:800000,goals:300000,investments:400000,extraDebt:0,cash:0});expect(p.estimate).toBe(17)});
- it('cap and redistribute',()=>expect(plan({balance:'179000'}).allocation).toEqual({wants:675000,emergency:100000,goals:475000,investments:750000,extraDebt:0,cash:0}));
- it('starter',()=>expect(plan({balance:'0'}).allocation.emergency).toBe(2000000));
- it('deficit',()=>expect(plan({essentials:'55000'}).surplus).toBeLessThan(0));
- it('zero',()=>expect(plan({essentials:'38000'}).surplus).toBe(0));
- it('conflicting completion',()=>expect(plan({complete:true,balance:'100'}).gap).toBeGreaterThan(0));
- it('unknown debt',()=>expect(plan({debtStatus:'unsure'}).allocation.cash).toBe(2000000));
- it('debt cap',()=>expect(plan({debtStatus:'details',debts:[{type:'revolving',rate:'36',outstanding:'40000',cap:'15000',minimum:'5000',eligibility:'yes'}]}).allocation.extraDebt).toBe(1500000));
- it('full fund',()=>expect(plan({balance:'180000'}).allocation.investments).toBe(1000000));
- for(const x of ['-1','0','1.001','abc'])it('invalid salary '+x,()=>expect(()=>plan({salary:x})).toThrow());
- for(const r of [4.99,5,5.01,9.9,10,10.1,14.99,15,15.01])it('boundary '+r,()=>{const p=plan({salary:'100000',repayments:'0',annual:'0',essentials:String(100000-r*1000),balance:'100000'});expect(Object.values(p.allocation).reduce((s,v)=>s+v,0)).toBe(p.surplus)});
- for(let i=0;i<150;i++)it('generated reconciliation '+i,()=>{const salary=10000+i*713;const p=plan({salary:String(salary),essentials:String(Math.floor(salary*((i*17)%115)/100)),repayments:String(Math.floor(salary*((i*11)%45)/100)),annual:String(i*13),balance:String(i%3===0?0:i%3===1?salary*2:salary*20)});expect(Object.values(p.allocation).every(v=>Number.isInteger(v)&&v>=0)).toBe(true);expect(Object.values(p.allocation).reduce((s,v)=>s+v,0)).toBe(Math.max(0,p.surplus));expect(p.allocation.emergency).toBeLessThanOrEqual(p.gap)});
-});
+import {it} from 'vitest';
+import {allocate} from '../src/engine';
+function makeCases(){
+ const base={salary:"50000",essentials:"18000",annual:"24000",repayments:"10000",months:6,balance:"45000",complete:false,debtStatus:"none",debts:[]};
+ const cases=[];const add=(group,name,delta,expected={},invalid=false)=>cases.push({group,name,input:{...base,...delta},expected,invalid});
+ const debt=(delta={})=>({type:"loan",rate:"18",outstanding:"40000",cap:"15000",minimum:"5000",eligibility:"yes",...delta});
+ for(let i=0;i<25;i++){const s=20000+i*400;add("Normal allocations","standard "+i,{salary:String(30000+s)},{fixed:3000000,surplus:s*100,target:18000000,"allocation.wants":s*25,"allocation.emergency":s*40,"allocation.goals":s*15,"allocation.investments":s*20});}
+ for(let i=0;i<25;i++){const fixed=50000+i*1000;add("Deficit and zero","fixed "+fixed,{essentials:String(fixed-12000)},{surplus:(50000-fixed)*100,fixedBand:i===0?"No surplus":"Deficit","allocation.wants":0,"allocation.emergency":0,"allocation.goals":0,"allocation.investments":0,"allocation.extraDebt":0,"allocation.cash":0});}
+ for(let i=0;i<25;i++){if(i<10){add("Emergency reserves","starter "+i,{balance:String(i*1000)},{ "allocation.emergency":2000000,"allocation.investments":0});}else if(i<20){const gap=(i-9)*400;add("Emergency reserves","cap "+gap,{balance:String(180000-gap),complete:true},{"allocation.emergency":gap*100,"allocation.wants":500000+(8000-gap)*25,"allocation.goals":300000+(8000-gap)*25,"allocation.investments":400000+(8000-gap)*50});}else{const months=3+i-20;add("Emergency reserves","completed "+months,{months,balance:String(30000*months),complete:false},{gap:0,target:3000000*months,"allocation.emergency":0,"allocation.investments":1000000});}}
+ const ratios=[0.01,1,4.99,5,5.01,6,7,8,9,9.9,10,10.1,11,12,13,14,14.99,15,15.01,16,20,30,40,50,90];
+ for(let i=0;i<25;i++){const bp=Math.round(ratios[i]*100),s=bp*1000,fixed=10000000-s,t=Math.max(0,Math.min(1,(bp-500)/1000));add("Surplus boundaries","ratio "+ratios[i],{salary:"100000",essentials:((fixed)/100).toFixed(2),repayments:"0",annual:"0",balance:String(fixed/100)},{"allocation.wants":{near:s*.25*t},"allocation.investments":{near:s*.20*t},"allocation.emergency":{near:s*(1-.6*t)}});}
+ for(let i=0;i<25;i++){const cap=i*800+800;add("Eligible debt","repayment "+cap,{debtStatus:"details",debts:[debt({cap:String(cap),rate:String(13+i)})]},{"allocation.extraDebt":Math.min(20000,cap)*100,"payments.0.index":0});}
+ for(let i=0;i<25;i++){const variants=[{debtStatus:"unsure",debts:[]},{debtStatus:"details",debts:[]},{debtStatus:"details",debts:[debt({rate:""})]},{debtStatus:"details",debts:[debt({cap:""})]},{debtStatus:"details",debts:[debt({outstanding:""})]},{debtStatus:"details",debts:[debt({eligibility:"unknown"})]},{debtStatus:"details",debts:[debt({type:"revolving",rate:""})]}];const d=variants[i%variants.length];const balance=30000+i*100;add("Unknown debt","hold "+i,{...d,balance:String(balance)},{"allocation.cash":2000000,"allocation.investments":0,"allocation.extraDebt":0});}
+ for(let i=0;i<25;i++){const mode=i%5;const debts=mode===0?[debt({rate:"12"})]:mode===1?[debt({eligibility:"no"})]:mode===2?[debt({cap:"0"})]:mode===3?[debt({rate:"15",cap:"5000"}),debt({rate:"36",cap:"12000"})]:[debt({rate:"12",type:"revolving",cap:"5000"})];const expected=mode<3?{"allocation.extraDebt":0,"allocation.emergency":800000}:mode===3?{"allocation.extraDebt":1700000,"payments.0.index":1,"payments.1.index":0}:{"allocation.extraDebt":500000};add("Debt precedence","rate / prepayment "+i,{salary:String(50000+i*100),debtStatus:"details",debts},mode<3?{...expected,"allocation.emergency":(20000+i*100)*40}:expected);}
+ for(let i=0;i<25;i++){const w=i+1,g=20,inv=30,em=100-w-g-inv;add("Custom weights","custom "+i,{weightsIncomplete:[w,em,g,inv]},{"allocation.wants":20000*w,"allocation.emergency":20000*em,"allocation.goals":400000,"allocation.investments":600000});}
+ const invalid=[{salary:"0"},{salary:"-10"},{salary:"12.345"},{salary:"abc"},{salary:"1000000000"},{essentials:"-1"},{annual:"1.001"},{repayments:"NaN"},{months:2},{months:13},{months:6.5},{balance:"-1"},{debtStatus:"other"},{debtStatus:"none",debts:[debt()]},{debtStatus:"details",debts:[debt({minimum:"10001"})]},{debtStatus:"details",debtMode:"detail",debts:[debt()]},{debtStatus:"details",debts:[debt({rate:"-1"})]},{debtStatus:"details",debts:[debt({rate:"1001"})]},{debtStatus:"details",debts:[debt({cap:"50000"})]},{weightsIncomplete:[25,40,15,19]},{weightsIncomplete:[25,0,25,50]},{weightsIncomplete:[-1,41,15,45]},{weightsComplete:[25,1,24,50],balance:"180000"},{weightsIncomplete:[25,40,15,19],balance:"0"},{weightsComplete:[25,1,24,50]}];
+ invalid.forEach((d,i)=>add("Invalid inputs","reject "+i,d,{},true));
+ for(let i=0;i<25;i++){const sal=10000+i*4739.13,ess=sal*((i*13)%85)/100,rep=sal*((i*7)%40)/100,annual=i*13.77;const bal=i%3===0?0:i%3===1?sal*2:sal*30;add("Paise and stress","fractional "+i,{salary:sal.toFixed(2),essentials:ess.toFixed(2),repayments:rep.toFixed(2),annual:annual.toFixed(2),balance:bal.toFixed(2),months:3+i%10});}
+ return cases;
+}
+function verify(c,allocate){
+ let p;try{p=allocate(c.input)}catch(e){if(c.invalid)return;throw e}if(c.invalid)throw Error("Expected input rejection");
+ const a=p.allocation;const total=Object.values(a).reduce((s,v)=>s+v,0);
+ if(!Object.values(a).every(v=>Number.isSafeInteger(v)&&v>=0)||total!==Math.max(0,p.surplus)||a.emergency>p.gap)throw Error("Reconciliation / cap / integer invariant");
+ if(p.fixed!==p.essentials+p.required+p.provision||p.surplus!==p.salary-p.fixed)throw Error("Fixed reconciliation");
+ if(JSON.stringify(p)!==JSON.stringify(allocate(c.input)))throw Error("Non-deterministic output");
+ if(p.payments.reduce((s,d)=>s+d.amount,0)!==a.extraDebt)throw Error("Debt payment reconciliation");
+ for(const d of p.payments)if(d.amount>Math.round(Number(c.input.debts[d.index].cap)*100))throw Error("Debt cap");
+ for(const [k,v] of Object.entries(c.expected)){const actual=k.split(".").reduce((o,key)=>o?.[key],p);if(typeof v==="object"?Math.abs(actual-v.near)>1:actual!==v)throw Error(k+": expected "+JSON.stringify(v)+", got "+actual);}
+}
+for(const c of makeCases())it(c.group+' / '+c.name,()=>verify(c,allocate));
